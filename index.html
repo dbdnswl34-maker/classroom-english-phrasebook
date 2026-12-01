@@ -2469,6 +2469,11 @@
           <label for="apEnglish">영어 문장 (선택)</label>
           <input type="text" id="apEnglish" placeholder="예: Close the door, please.">
           <div class="form-hint">그냥 평문으로 입력하면 강세(*)와 억양(↘/↗)이 자동으로 표시돼요. 직접 *단어*와 ↘/↗를 넣으면 그대로 사용됩니다.</div>
+          <div id="apAltsField" style="display:none; margin-top:0.6rem;">
+            <label for="apAlts" style="font-weight:700; font-size:0.85rem;">🔗 함께 합쳐진 문장 (한 줄에 한 문장씩)</label>
+            <textarea id="apAlts" rows="3" style="width:100%; box-sizing:border-box; padding:0.6rem 0.8rem; border:1.5px solid #e2e8f0; border-radius:10px; font-size:0.9rem; font-family:inherit;" placeholder="합쳐진 다른 문장들 (지우면 합치기가 풀려요)"></textarea>
+            <div class="form-hint">위의 영어 문장과 합쳐져 있는 다른 문장들이에요. 줄마다 수정·삭제·추가할 수 있어요.</div>
+          </div>
           <div class="grammar-warning" id="apGrammarWarning"></div>
           <div class="grammar-warning similar-warning" id="apSimilarWarning"></div>
           <!-- 직접 기존 문장 찾아 합치기 UI -->
@@ -3312,6 +3317,8 @@
       addModalTitle.textContent = '✏️ 문장 추가';
       addPhraseForm.querySelector('button[type="submit"]').textContent = '추가하기';
       apCategoryFields.classList.remove('hidden');
+      document.getElementById('apAltsField').style.display = 'none';
+      document.getElementById('apAlts').value = '';
     }
 
     function closeAddModal() {
@@ -3456,6 +3463,8 @@
         document.getElementById('apSubgroup').value = String(item.groupIndex);
       }
       document.getElementById('apEnglish').value = item.en || '';
+      document.getElementById('apAltsField').style.display = '';
+      document.getElementById('apAlts').value = (item.alts || []).join('\n');
       document.getElementById('apIpa').value = item.ipa || '';
       document.getElementById('apKorean').value = item.ko || '';
       document.getElementById('apNote').value = item.note || '';
@@ -3487,6 +3496,8 @@
       const koEl = card.querySelector('.ko');
       const noteEl = card.querySelector('.note');
       document.getElementById('apEnglish').value = enEl ? reconstructEnSource(enEl) : '';
+      document.getElementById('apAltsField').style.display = '';
+      document.getElementById('apAlts').value = Array.from(card.querySelectorAll('.en.en-alt')).map(reconstructEnSource).join('\n');
       document.getElementById('apIpa').value = ipaEl ? ipaEl.textContent.trim() : '';
       document.getElementById('apKorean').value = koEl ? koEl.textContent.trim() : '';
       document.getElementById('apNote').value = noteEl ? noteEl.textContent.replace(/^💡\s*/, '').trim() : '';
@@ -4173,6 +4184,19 @@
         // 자동화 중 일부가 실패해도 입력된 내용으로 계속 진행
       }
 
+      // 합쳐진 문장(alts) 처리: 수정 모드에서만 사용
+      let alts = [];
+      if (editingType) {
+        const rawAlts = document.getElementById('apAlts').value.split('\n').map(t => t.trim()).filter(Boolean);
+        for (let t of rawAlts) {
+          t = t.replace(/[a-zA-Z]/, c => c.toUpperCase());
+          if (!/[\*↘↗]/.test(t)) {
+            try { t = await autoMarkStressAndIntonation(t); } catch (err) {}
+          }
+          alts.push(t);
+        }
+      }
+
       const similar = findSimilarExistingPhrases(ko, en, editingType ? editingId : null);
 
       submitBtn.disabled = false;
@@ -4186,7 +4210,7 @@
             ...list[idx],
             categoryId,
             groupIndex: isNaN(groupIndex) ? list[idx].groupIndex : groupIndex,
-            en, ipa, ko, note
+            en, ipa, ko, note, alts
           };
           list[idx] = updated;
           saveManualPhrases(list);
@@ -4197,10 +4221,10 @@
         closeAddModal();
         showToast('✏️ 문장이 수정되었습니다.');
       } else if (editingType === 'builtin') {
-        saveBuiltinOverride(editingId, { en, ipa, ko, note });
+        saveBuiltinOverride(editingId, { en, ipa, ko, note, alts });
         const card = document.querySelector(`.phrase[data-builtin-id="${editingId}"]`);
         if (card) {
-          applyContentToCard(card, { en, ipa, ko, note });
+          applyContentToCard(card, { en, ipa, ko, note, alts });
           const currentCategory = card.closest('.category');
           const currentCategoryId = currentCategory ? currentCategory.id : null;
           const currentGroupIdx = currentCategoryId ? findGroupIndexForCard(card, currentCategoryId) : null;
@@ -4301,9 +4325,10 @@
       if (copyBtn) {
         e.stopPropagation();
         const card = copyBtn.closest('.phrase');
-        const enText = card.querySelector('.en').textContent
-          .replace(/[\*↘↗]/g, '')
-          .trim();
+        const enText = Array.from(card.querySelectorAll('.en'))
+          .map(el => el.textContent.replace(/[\*↘↗]/g, '').replace(/\s+/g, ' ').trim())
+          .filter(Boolean)
+          .join('\n');
         navigator.clipboard.writeText(enText).then(() => {
           showToast('📋 문장이 클립보드에 복사되었습니다!');
         });
